@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>生字練功房</title>
+<link rel="stylesheet" href="../../shared/ui.css">
+<link rel="stylesheet" href="../../shared/levels.css">
+<script src="../../shared/sound.js"></script>
+<script src="../../shared/music.js"></script>
+<script src="../../shared/zhuyin.js"></script>
+<script src="../../shared/levels.js"></script>
+<script src="../../shared/firebase-config.js"></script>
+<script type="module" src="../../shared/cloud.js"></script>
+<script src="bank.js"></script>
+<script src="strokes.js"></script>
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { margin:0; background:#141a3a; color:#1d2340; user-select:none; -webkit-user-select:none; font-family:var(--font); }
+  .screen { display:none; min-height:100%; max-width:900px; margin:0 auto; }
+  .screen.on { display:block; }
+  button { font-family:inherit; cursor:pointer; }
+
+  /* ===== 課次選單 ===== */
+  .wl { min-height:100dvh; padding:12px 14px 30px; }
+  .wl-bar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .wl-title { font-size:clamp(2rem,8vw,3rem); text-align:center; margin:6px 0 2px; }
+  .wl-who { text-align:center; color:#dfe8ff; font-weight:700; font-size:1.1rem; margin:6px 0 14px; }
+  .wl-who b { color:#ffe066; }
+  .wl-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:14px; }
+  .wl-card { display:flex; gap:12px; align-items:center; text-align:left; padding:12px 14px; border-radius:18px; border:3px solid #fff;
+             background:linear-gradient(#fff8e0, #ffe2a6); box-shadow:0 5px 0 rgba(0,0,0,.35); color:#4a2a00; }
+  .wl-card:active { transform:translateY(3px); box-shadow:0 2px 0 rgba(0,0,0,.35); }
+  .wl-mon { width:72px; height:72px; flex:none; border-radius:50%; background:radial-gradient(#fff, #ffd36b); display:flex; align-items:center; justify-content:center; font-size:2.4rem; position:relative; }
+  .wl-mon img { width:66px; height:66px; object-fit:contain; }
+  .wl-card:not(.got) .wl-mon img, .wl-card:not(.got) .wl-mon .emo { filter:brightness(0) opacity(.55); }
+  .wl-mon .lock { position:absolute; right:-4px; bottom:-4px; font-size:1.4rem; }
+  .wl-info { flex:1; min-width:0; }
+  .wl-name { font-size:1.35rem; font-weight:900; line-height:1.5; }
+  .wl-chars { font-size:1.15rem; letter-spacing:.12em; color:#7a4a10; margin-top:2px; overflow-wrap:anywhere; }
+  .wl-chars i { font-style:normal; }
+  .wl-chars i.s3 { color:#1f8a24; } .wl-chars i.s1, .wl-chars i.s2 { color:#e07b00; }
+  .wl-prog { margin-top:6px; height:12px; border-radius:6px; background:#f3d49a; overflow:hidden; }
+  .wl-prog b { display:block; height:100%; background:linear-gradient(90deg, #ffb21e, #3cbf3a); }
+  .wl-extra { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; margin:20px 0 6px; }
+  .wl-extra .btn { font-size:1.25rem; padding:10px 20px; }
+  .wl-note { color:#b8c4e8; text-align:center; font-size:.95rem; margin-top:16px; line-height:1.6; }
+
+  /* ===== 練習畫面 ===== */
+  .wp { min-height:100dvh; padding:10px 12px 24px; background:linear-gradient(#2a3a8a, #141a3a); }
+  .wp-bar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .wp-ribbon { font-size:clamp(1.1rem,4.6vw,1.6rem); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:60vw; }
+  .wp-strip { display:flex; gap:6px; overflow-x:auto; padding:10px 2px 8px; scrollbar-width:none; }
+  .wp-strip::-webkit-scrollbar { display:none; }
+  .wp-strip button { flex:none; width:58px; height:66px; border-radius:12px; border:3px solid #fff; background:#fff8e0; font-size:1.7rem; font-weight:900;
+                     color:#4a2a00; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.1; position:relative; }
+  .wp-strip button small { font-size:.62rem; letter-spacing:-1px; color:#e0a000; height:.8rem; }
+  .wp-strip button.on { background:#ffe066; border-color:#ff8a00; transform:translateY(-3px); box-shadow:0 4px 0 #b05a00; }
+  .wp-strip button.weak::after { content:'!'; position:absolute; top:-6px; right:-6px; width:18px; height:18px; border-radius:50%; background:#e8443a; color:#fff; font-size:.8rem; display:flex; align-items:center; justify-content:center; }
+
+  .wp-main { display:flex; gap:14px; align-items:flex-start; justify-content:center; }
+  .wp-side { width:230px; flex:none; display:flex; flex-direction:column; gap:10px; }
+  .wp-card { background:#fffdf5; border-radius:18px; border:3px solid #fff; padding:10px 12px; box-shadow:0 5px 0 rgba(0,0,0,.3); text-align:center; }
+  .wp-big { display:flex; align-items:center; justify-content:center; gap:6px; }
+  .wp-big .ch { font-size:4.2rem; font-weight:900; line-height:1; font-family:"DFKai-SB","BiauKai","Kaiti TC","STKaiti","TW-Kai",var(--font); }
+  .wp-big .zv { writing-mode:vertical-rl; text-orientation:upright; font-size:1.5rem; font-weight:900; color:#d06020; letter-spacing:-.05em; }
+  .wp-big .zv .t { writing-mode:horizontal-tb; }
+  .wp-facts { display:flex; justify-content:center; gap:8px; margin-top:6px; font-size:1.05rem; font-weight:700; color:#5a6890; }
+  .wp-facts b { color:#1d2340; font-size:1.3rem; }
+  .wp-word { margin-top:6px; font-size:1.25rem; font-weight:900; color:#1d2340; }
+  .wp-tip { margin-top:6px; font-size:1rem; font-weight:700; color:#b04a00; background:#fff0d0; border-radius:10px; padding:4px 8px; }
+  .wp-tip:empty { display:none; }
+  .wp-say { margin-top:8px; font-size:1.1rem; padding:6px 14px; border-radius:999px; border:2px solid #1e8cff; background:#eaf5ff; color:#0b4fc4; font-weight:900; }
+
+  .wp-steps { display:flex; flex-direction:column; gap:8px; }
+  .wp-steps button { display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:14px; border:3px solid #fff; background:#dfe6ff; color:#1d2340;
+                     font-size:1.08rem; font-weight:900; text-align:left; box-shadow:0 3px 0 rgba(0,0,0,.3); white-space:nowrap; }
+  .wp-steps button.on { background:linear-gradient(#ffe066, #ffb21e); color:#5a2a00; }
+  .wp-steps button.done::after { content:'⭐'; margin-left:auto; }
+  .wp-steps .num { width:28px; height:28px; border-radius:50%; background:#1e8cff; color:#fff; display:flex; align-items:center; justify-content:center; font-size:1rem; flex:none; }
+
+  .wp-center { display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .wp-board { position:relative; width:var(--sz); height:var(--sz); border-radius:16px; background:#fffdf5; border:4px solid #c0392b;
+              box-shadow:0 6px 0 rgba(0,0,0,.35); touch-action:none; }
+  .wp-board canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+  .wp-msg { min-height:2.6em; max-width:max(var(--sz), 300px); padding:6px 16px; border-radius:14px; font-size:1.3rem; font-weight:900; text-align:center; color:#fff; background:rgba(0,0,0,.25); line-height:1.3; display:flex; align-items:center; justify-content:center; }
+  .wp-msg.good { background:#2e9d44; } .wp-msg.bad { background:#d5392f; } .wp-msg.info { background:#1e6fd0; }
+  .wp-count { color:#dfe8ff; font-weight:700; font-size:1.05rem; }
+  .wp-count b { color:#ffe066; font-size:1.3rem; }
+  .wp-btns { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  .wp-btns .btn { font-size:1.2rem; padding:8px 18px; }
+  .wp-stars { font-size:2rem; letter-spacing:4px; min-height:2.4rem; }
+
+  /* 直式（手機、平板直拿）：資訊卡在上面一排 */
+  @media (max-width:760px), (orientation:portrait) {
+    .wp-steps button { white-space:normal; }
+    .wp-main { flex-direction:column; align-items:center; }
+    .wp-side { width:100%; max-width:520px; flex-direction:row; flex-wrap:wrap; }
+    .wp-side { gap:8px; }
+    .wp-side .wp-card { flex:1 1 100%; display:flex; align-items:center; gap:12px; padding:6px 12px; text-align:left; }
+    .wp-big .ch { font-size:3rem; }
+    .wp-big .zv { font-size:1.15rem; }
+    .wp-mid { flex:1; min-width:0; }
+    .wp-facts { justify-content:flex-start; margin-top:0; }
+    .wp-word { margin-top:2px; font-size:1.1rem; }
+    .wp-tip { font-size:.9rem; padding:2px 6px; margin-top:2px; }
+    .wp-say { margin-top:0; flex:none; padding:8px 12px; font-size:1rem; }
+    .wp-say .lbl { display:none; }
+    .wp-strip button { width:48px; height:56px; font-size:1.45rem; }
+    .wp-msg { font-size:1.1rem; min-height:2.2em; padding:4px 12px; }
+    .wp-center { gap:8px; }
+    .wp-btns .btn { font-size:1.05rem; padding:7px 14px; }
+  }
+  @media (max-width:480px) {
+    .wp-steps button { white-space:nowrap; font-size:.92rem; padding:6px 2px; }
+    .wp-steps .em { display:none; }
+    .wp-steps button { min-width:0; font-size:.82rem; }
+    .wp-btns .btn { white-space:nowrap; }
+    .wp-btns { flex-wrap:nowrap; gap:6px; }
+    .wp-btns .btn { font-size:.95rem; padding:6px 10px; letter-spacing:0; }
+    .wp-steps { flex-direction:row; flex:1 1 100%; }
+    .wp-steps button { flex:1; justify-content:center; font-size:1rem; padding:8px 4px; }
+    .wp-steps button.done::after { margin-left:2px; }
+    .wp-steps .num { display:none; }
+  }
+
+  /* 一個字寫完的慶祝 */
+  .wp-cele { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(10,15,40,.6); z-index:30; }
+  .wp-cele-box { background:linear-gradient(#fff8e0, #ffe2a6); border:4px solid #fff; border-radius:24px; padding:18px 26px 22px; text-align:center; max-width:92vw;
+                 box-shadow:0 8px 0 rgba(0,0,0,.4); animation:pop .35s ease-out; }
+  .wp-cele-box h2 { margin:0; font-size:2rem; color:#6a2e00; }
+  .wp-cele-box .st { font-size:3rem; letter-spacing:6px; margin:6px 0; }
+  .wp-cele-box .mon { width:150px; height:150px; object-fit:contain; display:block; margin:4px auto; }
+  .wp-cele-box p { font-size:1.2rem; font-weight:700; color:#4a2a00; margin:6px 0 12px; }
+  .wp-cele-box .btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .wp-cele-box .btn { font-size:1.2rem; padding:8px 18px; }
+  @keyframes pop { from { transform:scale(.6); opacity:0; } to { transform:scale(1); opacity:1; } }
+</style>
+</head>
+<body>
+
+<section class="screen on" id="start"></section>
+<section class="screen bg-space" id="lessons"></section>
+<section class="screen" id="practice"></section>
+<section class="screen" id="board"></section>
+
+<script>
+const BASE = '../../';
+const GAME_ID = 'chinese-writing';
+const TITLE = '✏️ 生字練功房';
+const LESSONS = WritingBank.LESSONS;
+const $ = id => document.getElementById(id);
+const zy = el => window.Zhuyin && Zhuyin.apply(el);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const say = t => window.Sound && Sound.say(t);
+const beep = (f, d, t) => window.Sound && Sound.beep(f, d, t);
+let playerName = '';
+
+function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0); }
+
+// ===== 每個字的練習紀錄（存在這台裝置）=====
+// { 字: { s: 最好幾顆星, n: 自己寫的次數, m: 累計寫錯幾筆, ok: 連續三顆星次數, weak: 常寫錯 } }
+const recKey = () => `grade1-games:${GAME_ID}:chars:${playerName}`;
+function loadRec() { try { return JSON.parse(localStorage.getItem(recKey())) || {}; } catch (e) { return {}; } }
+function saveRec(r) { try { localStorage.setItem(recKey(), JSON.stringify(r)); } catch (e) {} }
+const starOf = c => (loadRec()[c] || {}).s || 0;
+const lessonStars = L => Math.min(...L.chars.map(o => starOf(o.c)));   // 這一課每個字都三顆星，才算三顆星
+const weakList = () => { const r = loadRec(); return WritingBank.ALL.filter(o => r[o.c] && r[o.c].weak); };
+
+// ===== 開始：輸入名字、選角色（和打怪獸共用）=====
+function showStart() {
+  show('start');
+  Levels.renderStart($('start'), {
+    gameId: GAME_ID, title: '生字練功房', homeHref: BASE, base: BASE,
+    subtitle: '康軒國語一上 84 個生字，一筆一筆練筆順！',
+    onStart: name => { playerName = name; showLessons(); },
+    onBoard: () => showBoard(),
+  });
+}
+
+function showBoard() {
+  show('board');
+  Levels.renderBoard($('board'), { gameId: GAME_ID, title: TITLE, name: playerName, onBack: () => playerName ? showLessons() : showStart() });
+}
+
+// ===== 課次選單：每一課一隻怪獸，全部三顆星就收服 =====
+function showLessons() {
+  show('lessons');
+  window.Music && Music.play('map');
+  const weak = weakList();
+  const total = WritingBank.ALL.reduce((a, o) => a + starOf(o.c), 0);
+  $('lessons').innerHTML = `
+    <div class="wl">
+      <div class="wl-bar">
+        <button class="ui-round" data-act="home" aria-label="換人">←</button>
+        <span class="lv-bar-r"><button class="ui-round" data-music-toggle aria-label="背景音樂">🎵</button><button class="ui-round" data-act="board" aria-label="排行榜">🏆</button></span>
+      </div>
+      <div class="logo-text wl-title">生字練功房</div>
+      <div class="wl-who">🧒 <b class="no-zy">${esc(playerName)}</b>　⭐ ${total} / ${WritingBank.ALL.length * 3}</div>
+      <div class="wl-grid">${LESSONS.map((L, i) => {
+        const m = Levels.monster(i, BASE), got = lessonStars(L) === 3;
+        const done = L.chars.filter(o => starOf(o.c) === 3).length;
+        return `<button class="wl-card${got ? ' got' : ''}" data-i="${i}">
+          <span class="wl-mon"><img src="${m.img.idle}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emo',textContent:'${m.emoji}'}))">${got ? '' : '<span class="lock">🔒</span>'}</span>
+          <span class="wl-info">
+            <span class="wl-name">${esc(L.title)}</span>
+            <span class="wl-chars no-zy">${L.chars.map(o => `<i class="s${starOf(o.c)}">${o.c}</i>`).join('')}</span>
+            <span class="wl-prog"><b style="width:${done / L.chars.length * 100}%"></b></span>
+          </span>
+        </button>`;
+      }).join('')}</div>
+      <div class="wl-extra">
+        ${weak.length ? `<button class="btn btn-orange" data-act="weak">🔁 常寫錯的字（${weak.length}）</button>` : ''}
+        <button class="btn btn-blue" data-act="exam">🎯 期末大挑戰</button>
+      </div>
+      <p class="wl-note no-zy">每個字：①看筆順 → ②描紅寫（⭐）→ ③自己寫（⭐⭐，一筆都沒錯 ⭐⭐⭐）<br>
+        一課的字全部 ⭐⭐⭐ 就收服那一隻怪獸！筆順是教育部標準字體筆順。</p>
+    </div>`;
+  ['.wl-title', '.wl-name', '.wl-extra'].forEach(s => $('lessons').querySelectorAll(s).forEach(zy));
+  $('lessons').onclick = e => {
+    const card = e.target.closest('.wl-card');
+    if (card) { const L = LESSONS[+card.dataset.i]; return startPractice(L.chars, L.title, +card.dataset.i); }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'home') showStart();
+    else if (act === 'board') showBoard();
+    else if (act === 'weak') startPractice(weakList(), '常寫錯的字', -1);
+    else if (act === 'exam') {
+      // 期末大挑戰：全冊隨機 10 個字，直接自己寫（筆畫多的字多抽一點）
+      const pool = WritingBank.ALL.slice().sort(() => Math.random() - .5).sort((a, b) => (b.n > 5) - (a.n > 5)).slice(0, 30).sort(() => Math.random() - .5).slice(0, 10);
+      startPractice(pool, '期末大挑戰', -1, true);
+    }
+  };
+}
+
+// ===== 練習 =====
+// 筆順判斷：孩子寫的一筆和標準筆畫（運筆路線）比，起點、終點、整條路線都要夠近
+const N = 20;
+function resample(pts, n = N) {
+  if (pts.length < 2) return Array.from({ length: n }, () => pts[0]);
+  const d = [0];
+  for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const L = d[d.length - 1] || 1, out = [];
+  for (let k = 0, j = 1; k < n; k++) {
+    const t = L * k / (n - 1);
+    while (j < pts.length - 1 && d[j] < t) j++;
+    const s = (t - d[j - 1]) / ((d[j] - d[j - 1]) || 1);
+    out.push([pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * s, pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * s]);
+  }
+  return out;
+}
+const pathLen = p => p.reduce((a, q, i) => i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0, 0);
+function compare(user, track) {
+  const a = resample(user), b = resample(track), br = b.slice().reverse();
+  const mean = (x, y) => x.reduce((s, p, i) => s + Math.hypot(p[0] - y[i][0], p[1] - y[i][1]), 0) / x.length;
+  const tl = pathLen(track), ul = pathLen(user);
+  const fwd = mean(a, b), rev = mean(a, br);
+  // 點、短筆畫放寬一點；小一孩子寫字抖，整體也放寬
+  const tol = tl < 40 ? 36 : 30;
+  const ok = fwd < tol && Math.hypot(a[0][0] - b[0][0], a[0][1] - b[0][1]) < tol * 1.5
+          && Math.hypot(a[N - 1][0] - b[N - 1][0], a[N - 1][1] - b[N - 1][1]) < tol * 1.6
+          && ul > tl * .35 && ul < tl * 2.6 + 30;
+  return { ok, fwd, reversed: !ok && rev < tol && rev < fwd * .6 };
+}
+
+let P = null;   // 這一次練習的狀態
+
+function startPractice(list, title, lessonIdx, examMode) {
+  if (!list.length) return showLessons();
+  P = { list, title, lessonIdx, exam: !!examMode, idx: 0 };
+  show('practice');
+  window.Music && Music.play('map');
+  buildPractice();
+  pickChar(0);
+}
+
+function buildPractice() {
+  $('practice').innerHTML = `
+    <div class="wp">
+      <div class="wp-bar">
+        <button class="ui-round" data-act="back" aria-label="回課次選單">←</button>
+        <div class="lv-ribbon wp-ribbon">${esc(P.title)}</div>
+        <span class="lv-bar-r"><button class="ui-round" data-music-toggle aria-label="背景音樂">🎵</button></span>
+      </div>
+      <div class="wp-strip no-zy"></div>
+      <div class="wp-main">
+        <div class="wp-side">
+          <div class="wp-card">
+            <div class="wp-big no-zy"><span class="ch"></span><span class="zv"></span></div>
+            <div class="wp-mid">
+              <div class="wp-facts no-zy"><span>部首 <b class="fb"></b></span><span><b class="fn"></b> 畫</span></div>
+              <div class="wp-word no-zy"></div>
+              <div class="wp-tip no-zy"></div>
+            </div>
+            <button class="wp-say" data-act="say">🔊<span class="lbl"> 聽讀音</span></button>
+          </div>
+          <div class="wp-steps">
+            <button data-step="watch"><span class="num">1</span><span class="em">👀 </span>看筆順</button>
+            <button data-step="trace"><span class="num">2</span><span class="em">✏️ </span>描紅寫</button>
+            <button data-step="free"><span class="num">3</span><span class="em">🧠 </span>自己寫</button>
+          </div>
+        </div>
+        <div class="wp-center">
+          <div class="wp-msg info"></div>
+          <div class="wp-board"><canvas></canvas></div>
+          <div class="wp-count no-zy">第 <b class="cd">0</b> / <span class="ct">0</span> 畫</div>
+          <div class="wp-btns">
+            <button class="btn btn-gray" data-act="redo">🔄 重寫</button>
+            <button class="btn btn-blue" data-act="hint">💡 提示</button>
+            <button class="btn btn-gold" data-act="next">下一個字 ▶</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  zy($('practice').querySelector('.wp-ribbon'));
+  $('practice').querySelectorAll('.wp-steps button, .wp-btns .btn, .wp-say').forEach(zy);
+  const root = $('practice');
+  root.querySelector('.wp-strip').innerHTML = P.list.map((o, i) => `<button data-i="${i}">${o.c}<small></small></button>`).join('');
+  root.onclick = e => {
+    const s = e.target.closest('.wp-strip button');
+    if (s) return pickChar(+s.dataset.i);
+    const st = e.target.closest('[data-step]');
+    if (st) return setStep(st.dataset.step);
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'back') { stopAnim(); showLessons(); }
+    else if (act === 'say') say(WritingBank.speech(P.o));
+    else if (act === 'redo') setStep(P.step === 'watch' ? 'trace' : P.step);
+    else if (act === 'hint') showHint(true);
+    else if (act === 'next') pickChar((P.idx + 1) % P.list.length);
+  };
+  setupCanvas(root.querySelector('canvas'));
+  fitBoard();
+}
+
+// 田字格大小：橫放時資訊卡在左邊，直放時在上面；轉向時重算
+function fitBoard() {
+  const wp = $('practice').querySelector('.wp'); if (!wp) return;
+  const W = window.innerWidth, H = window.innerHeight, land = W > H && W > 760;
+  const sz = Math.max(220, Math.min(land ? W - 290 : W - 28, land ? H * .58 : H - 380, 460));
+  wp.style.setProperty('--sz', sz + 'px');
+  // 量一下整頁有沒有超出螢幕，超出就把田字格縮小（不要讓孩子寫字時還要捲畫面）
+  const over = document.documentElement.scrollHeight - H;
+  // 手機太矮放不下：田字格維持大大的好寫，換字時畫面自動捲到田字格（P.scroll）
+  if (over > 0 && !land) {
+    const small = sz - over;
+    P.scroll = small < 300;
+    wp.style.setProperty('--sz', (P.scroll ? Math.min(W - 28, 420) : small) + 'px');
+  } else P.scroll = false;
+}
+function boardIntoView() {
+  if (P && P.scroll) $('practice').querySelector('.wp-msg').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+window.addEventListener('resize', () => $('practice').classList.contains('on') && fitBoard());
+
+function paintStrip() {
+  const r = loadRec();
+  $('practice').querySelectorAll('.wp-strip button').forEach((b, i) => {
+    const c = P.list[i].c, s = (r[c] || {}).s || 0;
+    b.classList.toggle('on', i === P.idx);
+    b.classList.toggle('weak', !!(r[c] && r[c].weak));
+    b.querySelector('small').textContent = '⭐'.repeat(s);
+  });
+  const on = $('practice').querySelector('.wp-strip button.on');
+  on && on.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+}
+
+function pickChar(i) {
+  stopAnim();
+  P.idx = i; P.o = P.list[i];
+  P.strokes = STROKES[P.o.c].map(s => ({ path: new Path2D(s.o), t: s.t.length > 1 ? s.t : [s.t[0], s.t[0]], w: s.w }));
+  const root = $('practice'), o = P.o;
+  root.querySelector('.ch').textContent = o.c;
+  const m = o.z.match(/^(˙?)(.*?)([ˊˇˋ]?)$/);
+  root.querySelector('.zv').innerHTML = `${m[1]}${esc(m[2])}<span class="t">${m[3]}</span>`;
+  root.querySelector('.fb').textContent = o.b;
+  root.querySelector('.fn').textContent = o.n;
+  root.querySelector('.wp-word').textContent = o.w !== o.c ? o.w : '';
+  root.querySelector('.wp-tip').textContent = o.tip ? '💡 ' + o.tip : '';
+  root.querySelector('.ct').textContent = P.strokes.length;
+  paintStrip();
+  boardIntoView();
+  say(WritingBank.speech(o));
+  // 期末大挑戰、已經描紅過的字：直接自己寫；第一次練的字先看筆順，再描紅
+  const s = starOf(o.c);
+  setStep(P.exam || s >= 1 ? 'free' : 'watch');
+}
+
+function setStep(step) {
+  stopAnim();
+  P.step = step; P.done = 0; P.miss = 0; P.missHere = 0; P.hinted = false; P.flash = null; P.ink = null;
+  const root = $('practice'), s = starOf(P.o.c);
+  root.querySelectorAll('[data-step]').forEach(b => {
+    b.classList.toggle('on', b.dataset.step === step);
+    b.classList.toggle('done', (b.dataset.step === 'trace' && s >= 1) || (b.dataset.step === 'free' && s >= 2));
+  });
+  root.querySelector('[data-act="hint"]').style.display = step === 'watch' ? 'none' : '';
+  updCount();
+  if (step === 'watch') {
+    msg('👀 看清楚筆順喔！', 'info');
+    playAll(() => { msg('換你描描看！', 'good'); say('換你描描看！'); setTimeout(() => P.step === 'watch' && setStep('trace'), 900); });
+  } else if (step === 'trace') {
+    msg('✏️ 照著淡淡的字，一筆一筆寫', 'info');
+    draw();
+  } else {
+    msg('🧠 自己寫寫看！', 'info');
+    draw();
+  }
+}
+
+function msg(t, cls) { const m = $('practice').querySelector('.wp-msg'); m.textContent = t; m.className = 'wp-msg ' + (cls || ''); }
+function updCount() { $('practice').querySelector('.cd').textContent = P.done; }
+
+// ===== 畫面 =====
+let cv, cx, dpr = 1;
+function setupCanvas(c) {
+  cv = c; cx = c.getContext('2d');
+  const fit = () => { dpr = window.devicePixelRatio || 1; const r = cv.getBoundingClientRect(); cv.width = r.width * dpr; cv.height = r.height * dpr; draw(); };
+  new ResizeObserver(fit).observe(cv);
+  bindPointer();
+}
+
+function grid() {
+  cx.save();
+  cx.strokeStyle = 'rgba(192,57,43,.45)'; cx.lineWidth = 1.2; cx.setLineDash([5, 5]);
+  cx.beginPath(); cx.moveTo(128, 0); cx.lineTo(128, 256); cx.moveTo(0, 128); cx.lineTo(256, 128); cx.stroke();
+  cx.restore();
+}
+
+// 用「外框剪裁＋沿著運筆路線畫粗線」畫出寫到一半的筆畫（看筆順動畫、提示用）
+function partial(s, t, color) {
+  const tr = s.t, segs = [];
+  let L = 0; for (let i = 1; i < tr.length; i++) { const d = Math.hypot(tr[i][0] - tr[i - 1][0], tr[i][1] - tr[i - 1][1]); segs.push(d); L += d; }
+  let left = L * t;
+  cx.save(); cx.clip(s.path);
+  cx.strokeStyle = color; cx.lineWidth = s.w * 2.2 + 10; cx.lineCap = 'round'; cx.lineJoin = 'round';
+  cx.beginPath(); cx.moveTo(tr[0][0], tr[0][1]);
+  for (let i = 1; i < tr.length && left > 0; i++) {
+    const d = segs[i - 1], k = Math.min(1, left / (d || 1));
+    cx.lineTo(tr[i - 1][0] + (tr[i][0] - tr[i - 1][0]) * k, tr[i - 1][1] + (tr[i][1] - tr[i - 1][1]) * k);
+    left -= d;
+  }
+  if (L === 0) { cx.lineTo(tr[0][0] + .1, tr[0][1]); }
+  cx.stroke(); cx.restore();
+}
+
+function draw(anim) {
+  if (!cx) return;
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.clearRect(0, 0, cv.width, cv.height);
+  cx.setTransform(cv.width / 256, 0, 0, cv.height / 256, 0, 0);
+  grid();
+  const S = P.strokes;
+  // 描紅：整個字淡淡的；看筆順：也先放淡淡的字
+  if (P.step !== 'free') { cx.fillStyle = '#ecd9d6'; S.forEach(s => cx.fill(s.path)); }
+  // 寫好的筆畫
+  cx.fillStyle = '#1d2340';
+  for (let i = 0; i < P.done; i++) cx.fill(S[i].path);
+  if (anim) partial(S[anim.i], anim.t, anim.color || '#1d2340');
+  // 提示：下一筆閃橘色，起點畫一個綠點
+  if (P.flash) {
+    const s = S[P.flash.i];
+    partial(s, P.flash.t, 'rgba(255,140,0,.85)');
+    cx.fillStyle = '#2e9d44'; cx.beginPath(); cx.arc(s.t[0][0], s.t[0][1], 9, 0, Math.PI * 2); cx.fill();
+    cx.fillStyle = '#fff'; cx.font = 'bold 11px sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(P.flash.i + 1, s.t[0][0], s.t[0][1] + .5);
+  }
+  // 孩子正在寫的線
+  if (P.ink && P.ink.pts.length) {
+    cx.strokeStyle = P.ink.bad ? 'rgba(213,57,47,.8)' : '#1e6fd0';
+    cx.lineWidth = 11; cx.lineCap = 'round'; cx.lineJoin = 'round';
+    cx.beginPath(); P.ink.pts.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]));
+    if (P.ink.pts.length === 1) cx.lineTo(P.ink.pts[0][0] + .1, P.ink.pts[0][1]);
+    cx.stroke();
+  }
+}
+
+let animToken = 0;
+function stopAnim() { animToken++; if (P) P.flash = null; }
+function animStroke(i, dur, color, token) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    const step = now => {
+      if (token !== animToken) return res(false);
+      const t = Math.min(1, (now - t0) / dur);
+      draw({ i, t, color });
+      if (t < 1) requestAnimationFrame(step); else res(true);
+    };
+    requestAnimationFrame(step);
+  });
+}
+async function playAll(after) {
+  const token = ++animToken;
+  P.done = 0; updCount(); draw();
+  await new Promise(r => setTimeout(r, 400));
+  for (let i = 0; i < P.strokes.length; i++) {
+    if (token !== animToken) return;
+    const L = pathLen(P.strokes[i].t);
+    if (!(await animStroke(i, Math.max(380, Math.min(900, L * 5)), '#e8443a', token))) return;
+    P.done = i + 1; updCount(); draw();
+    beep([520 + i * 20], .06, 'sine');
+    await new Promise(r => setTimeout(r, 220));
+  }
+  if (token === animToken) after && after();
+}
+
+// 提示：下一筆閃一次（橘色從起點畫到終點）
+async function showHint(byButton) {
+  if (P.step === 'watch' || P.done >= P.strokes.length) return;
+  if (byButton) P.hinted = true;
+  const token = ++animToken, i = P.done, L = pathLen(P.strokes[i].t), dur = Math.max(400, Math.min(900, L * 5));
+  const t0 = performance.now();
+  await new Promise(res => {
+    const step = now => {
+      if (token !== animToken) return res();
+      const t = Math.min(1, (now - t0) / dur);
+      P.flash = { i, t }; draw();
+      if (t < 1) requestAnimationFrame(step); else res();
+    };
+    requestAnimationFrame(step);
+  });
+  if (token !== animToken) return;
+  await new Promise(r => setTimeout(r, 500));
+  if (token === animToken) { P.flash = null; draw(); }
+}
+
+// ===== 手寫 =====
+function bindPointer() {
+  let pid = null, penAt = 0;
+  const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 256, (e.clientY - r.top) / r.height * 256]; };
+  cv.addEventListener('pointerdown', e => {
+    if (pid !== null || P.step === 'watch' || P.done >= P.strokes.length) return;
+    if (e.pointerType === 'pen') penAt = performance.now();
+    if (e.pointerType === 'touch' && performance.now() - penAt < 1500) return;   // 用觸控筆時不理手掌
+    stopAnim();
+    pid = e.pointerId; cv.setPointerCapture(pid);
+    P.ink = { pts: [pt(e)] }; draw(); e.preventDefault();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (e.pointerId !== pid) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    evs.forEach(ev => P.ink.pts.push(pt(ev)));
+    draw(); e.preventDefault();
+  });
+  const up = e => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    const pts = P.ink.pts;
+    if (pts.length < 2 && pathLen(pts) < 1) pts.push([pts[0][0] + .5, pts[0][1] + .5]);
+    judge(pts);
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', e => { if (e.pointerId === pid) { pid = null; P.ink = null; draw(); } });
+}
+
+function judge(user) {
+  const k = P.done, S = P.strokes;
+  const r = compare(user, S[k].t);
+  // 和後面某一筆明顯更像（例如「三」先寫了最下面那一橫），就算筆順錯
+  let closer = -1;
+  if (r.ok) for (let j = k + 1; j < S.length; j++) { const q = compare(user, S[j].t); if (q.ok && q.fwd < r.fwd * .6) { closer = j; break; } }
+  if (r.ok && closer < 0) {
+    P.done++; P.missHere = 0; P.ink = null; updCount(); draw();
+    beep([660, 880], .07, 'sine');
+    if (P.done >= S.length) return finish();
+    msg(`👍 第 ${k + 1} 畫寫對了！`, 'good');
+    return;
+  }
+  P.miss++; P.missHere++;
+  P.ink.bad = true; draw();
+  beep([300, 220], .12, 'sine');
+  // 看看是不是寫成後面的筆畫了（筆順錯）
+  let later = closer;
+  for (let j = k + 1; j < S.length && later < 0; j++) if (compare(user, S[j].t).ok) later = j;
+  if (later >= 0) { msg(`筆順不對喔！要先寫第 ${k + 1} 畫`, 'bad'); say('筆順不對喔！'); }
+  else if (r.reversed) { msg('方向反了！從綠色的點開始寫', 'bad'); say('方向反了'); }
+  else msg('再試一次！看橘色的地方', 'bad');
+  setTimeout(() => {
+    P.ink = null; draw();
+    // 描紅：寫錯就提示；自己寫：同一筆錯 2 次才提示
+    if (P.step === 'trace' || P.missHere >= 2 || later >= 0 || r.reversed) showHint(false);
+  }, 350);
+}
+
+function finish() {
+  const o = P.o, rec = loadRec(), r = rec[o.c] || { s: 0, n: 0, m: 0, ok: 0, weak: false };
+  let got;
+  if (P.step === 'trace') got = 1;
+  else {
+    got = (P.miss <= 1 && !P.hinted) ? 3 : 2;
+    r.n++; r.m += P.miss;
+    if (got === 3) { r.ok = (r.ok || 0) + 1; if (r.ok >= 2) r.weak = false; }
+    else { r.ok = 0; if (P.miss >= 3 || P.hinted) r.weak = true; }
+  }
+  const before = r.s;
+  r.s = Math.max(r.s, got);
+  rec[o.c] = r; saveRec(rec);
+  paintStrip();
+  // 課的星星記到玩家紀錄（排行榜、雲端同步用）
+  if (P.lessonIdx >= 0) {
+    const L = LESSONS[P.lessonIdx], ls = lessonStars(L);
+    Levels.recordResult(GAME_ID, playerName, P.lessonIdx + 1, { won: ls > 0, stars: ls, score: Math.max(0, r.s - before) * 10 }, LESSONS.length);
+  } else if (r.s > before) {
+    Levels.recordResult(GAME_ID, playerName, o.lesson + 1, { won: false, stars: 0, score: (r.s - before) * 10 }, LESSONS.length);
+  }
+
+  if (P.step === 'trace') {
+    msg('⭐ 描得好！換你自己寫', 'good');
+    say('描得好！換你自己寫寫看');
+    beep([523, 659, 784], .1, 'sine');
+    setTimeout(() => P.step === 'trace' && P.done >= P.strokes.length && setStep('free'), 1300);
+    return;
+  }
+  // 自己寫完：慶祝；這一課剛好全部三顆星就收服怪獸
+  const L = P.lessonIdx >= 0 ? LESSONS[P.lessonIdx] : null;
+  const caught = L && got === 3 && before < 3 && lessonStars(L) === 3;
+  window.Music && Music.jingle && Music.jingle('win');
+  beep([523, 659, 784, 1046], .12, 'sine');
+  const words = got === 3 ? ['太厲害了！', '一筆都沒錯！', '寫字小高手！'] : ['寫完了！', '很努力喔！', '越寫越好了！'];
+  const cheer = words[Math.floor(Math.random() * words.length)];
+  say(cheer);
+  const m = L ? Levels.monster(P.lessonIdx, BASE) : null;
+  const box = document.createElement('div');
+  box.className = 'wp-cele';
+  const last = P.idx === P.list.length - 1;
+  box.innerHTML = `<div class="wp-cele-box">
+      <h2>${cheer}</h2>
+      <div class="st">${'⭐'.repeat(got)}${'☆'.repeat(3 - got)}</div>
+      ${caught ? `<img class="mon" src="${m.img.idle}" alt="" onerror="this.remove()"><p>收服了 ${esc(m.name)}！${esc(L.title)} 全部三顆星！</p>`
+               : got < 3 ? `<p>一筆都不錯、不按提示，就有三顆星喔！</p>` : '<p></p>'}
+      <div class="btns">
+        <button class="btn btn-gray" data-a="again">🔄 再寫一次</button>
+        <button class="btn btn-gold" data-a="next">${last ? '回課次選單' : '下一個字 ▶'}</button>
+      </div>
+    </div>`;
+  box.querySelectorAll('h2, p, .btn').forEach(zy);
+  document.body.appendChild(box);
+  box.onclick = e => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (!a) return;
+    box.remove();
+    if (a === 'again') setStep('free');
+    else if (last) showLessons();
+    else pickChar(P.idx + 1);
+  };
+}
+
+showStart();
+</script>
+</body>
+</html>
