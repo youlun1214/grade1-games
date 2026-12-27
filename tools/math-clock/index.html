@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>時鐘撥針</title>
+<link rel="stylesheet" href="../../shared/ui.css">
+<link rel="stylesheet" href="../../shared/levels.css">
+<script src="../../shared/sound.js"></script>
+<script src="../../shared/music.js"></script>
+<script src="../../shared/zhuyin.js"></script>
+<script src="../../shared/levels.js"></script>
+<script src="../../shared/firebase-config.js"></script>
+<script type="module" src="../../shared/cloud.js"></script>
+<script src="bank.js"></script>
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { margin:0; background:#141a3a; color:#1d2340; user-select:none; -webkit-user-select:none; font-family:var(--font); }
+  .screen { display:none; min-height:100%; max-width:900px; margin:0 auto; }
+  .screen.on { display:block; }
+  button { font-family:inherit; cursor:pointer; }
+
+  /* ===== 關卡選單 ===== */
+  .cm { min-height:100dvh; padding:12px 14px 30px; }
+  .cm-bar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .cm-title { font-size:clamp(2rem,8vw,3rem); text-align:center; margin:6px 0 2px; }
+  .cm-who { text-align:center; color:#dfe8ff; font-weight:700; font-size:1.1rem; margin:6px 0 14px; }
+  .cm-who b { color:#ffe066; }
+  .cm-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:14px; }
+  .cm-card { display:flex; gap:12px; align-items:center; text-align:left; padding:12px 14px; border-radius:18px; border:3px solid #fff;
+             background:linear-gradient(#e8f6ff, #b6defc); box-shadow:0 5px 0 rgba(0,0,0,.35); color:#0d3260; }
+  .cm-card:active { transform:translateY(3px); box-shadow:0 2px 0 rgba(0,0,0,.35); }
+  .cm-mon { width:72px; height:72px; flex:none; border-radius:50%; background:radial-gradient(#fff, #8fd0ff); display:flex; align-items:center; justify-content:center; font-size:2.4rem; position:relative; }
+  .cm-mon img { width:66px; height:66px; object-fit:contain; }
+  .cm-card:not(.got) .cm-mon img, .cm-card:not(.got) .cm-mon .emo { filter:brightness(0) opacity(.55); }
+  .cm-mon .lock { position:absolute; right:-4px; bottom:-4px; font-size:1.4rem; }
+  .cm-name { display:block; font-size:1.35rem; font-weight:900; line-height:1.5; }
+  .cm-desc { display:block; font-size:.95rem; color:#33557f; font-weight:700; }
+  .cm-stars { display:block; font-size:1.3rem; letter-spacing:2px; margin-top:2px; }
+  .cm-stars .off { filter:grayscale(1) opacity(.35); }
+
+  /* ===== 作答畫面 ===== */
+  .cp { min-height:100dvh; padding:10px 14px 24px; display:flex; flex-direction:column; align-items:center;
+        background:radial-gradient(ellipse at top, #24306a, #141a3a 70%); }
+  .cp-bar { width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .cp-dots { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+  .cp-dots i { width:14px; height:14px; border-radius:50%; background:rgba(255,255,255,.25); }
+  .cp-dots i.ok { background:#5fe36a; } .cp-dots i.ng { background:#ffb347; } .cp-dots i.now { background:#fff; box-shadow:0 0 0 3px #ffe066; }
+  .cp-q { color:#fff; font-size:clamp(1.5rem,5.5vw,2.1rem); font-weight:900; text-align:center; margin:12px 0 4px; line-height:1.9; }
+  .cp-q .emo { font-size:1.3em; margin-right:6px; }
+  .cp-say { background:none; border:0; font-size:1.6rem; }
+  .cp-main { display:flex; gap:18px; align-items:center; justify-content:center; flex-wrap:wrap; width:100%; }
+  .clock { width:min(78vw, 46vh, 380px); height:auto; touch-action:none; display:block; }
+  .clock.drag { cursor:grab; }
+  .cp-ans { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; width:min(100%, 420px); }
+  .cp-ans.one { grid-template-columns:1fr; }
+  .opt { font-size:clamp(1.4rem,5vw,1.9rem); font-weight:900; padding:14px 10px; border-radius:18px; border:3px solid #fff; color:#3a2400;
+         background:linear-gradient(#fff6d8, #ffd66b); box-shadow:0 5px 0 rgba(0,0,0,.35); min-height:64px; }
+  .opt:active { transform:translateY(3px); box-shadow:0 2px 0 rgba(0,0,0,.35); }
+  .opt.right { background:linear-gradient(#d9ffd9, #5fe36a); }
+  .opt.wrong { background:linear-gradient(#eee, #bbb); color:#666; }
+  .picks { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; width:100%; }
+  .pick { background:#fff; border:4px solid #fff; border-radius:22px; padding:6px; box-shadow:0 5px 0 rgba(0,0,0,.35); }
+  .pick .clock { width:min(28vw, 30vh, 210px); }
+  .pick.right { border-color:#5fe36a; box-shadow:0 0 0 5px #5fe36a; } .pick.wrong { opacity:.45; }
+  .cards { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  .ev { width:min(28vw, 160px); aspect-ratio:3/4; border-radius:20px; border:4px solid #fff; background:linear-gradient(#fff, #dff1ff);
+          display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; box-shadow:0 5px 0 rgba(0,0,0,.35); position:relative; color:#0d3260; }
+  .ev .e { font-size:clamp(2.6rem,10vw,4rem); } .ev .t { font-size:clamp(1.1rem,4vw,1.5rem); font-weight:900; }
+  .ev .n { position:absolute; top:-14px; left:-14px; width:44px; height:44px; border-radius:50%; background:#ff5d8f; color:#fff; font-size:1.6rem; font-weight:900;
+             display:flex; align-items:center; justify-content:center; border:3px solid #fff; }
+  .cp-tools { display:flex; gap:12px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
+  .cp-hint { color:#cfe0ff; font-weight:700; text-align:center; margin:4px 0 0; font-size:1.05rem; }
+  .cp-fb { margin-top:12px; width:min(100%, 560px); border-radius:18px; padding:12px 16px; font-size:1.25rem; font-weight:800; text-align:center; line-height:1.9; display:none; }
+  .cp-fb.on { display:block; }
+  .cp-fb.good { background:#e5ffe5; color:#145c1a; } .cp-fb.bad { background:#fff3d6; color:#6a3e00; }
+  .cp-next { margin-top:12px; }
+
+  /* ===== 結算 ===== */
+  .cr { min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; color:#fff; text-align:center;
+        background:radial-gradient(ellipse at center, #3a4aa0, #141a3a 70%); }
+  .cr-stars { font-size:clamp(3rem,14vw,5rem); letter-spacing:6px; }
+  .cr-stars .off { filter:grayscale(1) opacity(.3); }
+  .cr-mon { width:min(50vw, 220px); }
+  .cr-msg { font-size:clamp(1.5rem,6vw,2.2rem); font-weight:900; }
+  .cr-sub { font-size:1.2rem; color:#dfe8ff; }
+  .cr-btns { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+
+  @media (orientation:landscape) and (min-width:700px) {
+    .clock { width:min(42vw, 62vh, 400px); }
+  }
+</style>
+</head>
+<body>
+<div class="screen" id="start"></div>
+<div class="screen" id="map"></div>
+<div class="screen" id="play"></div>
+<div class="screen" id="result"></div>
+<div class="screen" id="board"></div>
+
+<script>
+const BASE = '../../';
+const GAME_ID = 'math-clock';
+const TITLE = '🕐 時鐘撥針';
+const LEVELS = ClockBank.LEVELS;
+const $ = id => document.getElementById(id);
+const zy = el => window.Zhuyin && Zhuyin.apply(el);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const say = t => window.Sound && Sound.say(t);
+const beep = (f, d, t) => window.Sound && Sound.beep(f, d, t);
+let playerName = '';
+
+function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0); }
+const starsOf = i => (playerName && (Levels.getPlayer(GAME_ID, playerName).stars || {})[i + 1]) || 0;
+const starRow = n => [1, 2, 3].map(k => `<span class="${k <= n ? '' : 'off'}">⭐</span>`).join('');
+
+// ===== 時鐘（SVG，256 座標）：短針紅色、長針藍色，和習作一樣 =====
+function clockSvg(hourDeg, minDeg, o = {}) {
+  const nums = Array.from({ length: 12 }, (_, i) => {
+    const n = i + 1, a = n * 30 * Math.PI / 180;
+    return `<text x="${128 + 92 * Math.sin(a)}" y="${128 - 92 * Math.cos(a) + 11}" text-anchor="middle" font-size="32" font-weight="900" fill="#1d2340" font-family="Noto Sans TC, sans-serif">${n}</text>`;
+  }).join('');
+  const ticks = Array.from({ length: 60 }, (_, i) => {
+    const a = i * 6 * Math.PI / 180, r1 = i % 5 ? 114 : 108;
+    return `<line x1="${128 + r1 * Math.sin(a)}" y1="${128 - r1 * Math.cos(a)}" x2="${128 + 120 * Math.sin(a)}" y2="${128 - 120 * Math.cos(a)}" stroke="#1d2340" stroke-width="${i % 5 ? 2 : 4}" stroke-linecap="round"/>`;
+  }).join('');
+  return `<svg class="clock${o.drag ? ' drag' : ''}" viewBox="0 0 256 256" ${o.id ? `id="${o.id}"` : ''} aria-label="時鐘">
+    <circle cx="128" cy="128" r="126" fill="#ff9f43"/><circle cx="128" cy="128" r="120" fill="#fffdf4"/>
+    ${ticks}${nums}
+    <g class="h-min" transform="rotate(${minDeg} 128 128)"><line x1="128" y1="146" x2="128" y2="42" stroke="#1f6fe0" stroke-width="8" stroke-linecap="round"/>${o.drag ? '<circle cx="128" cy="46" r="14" fill="#1f6fe0" opacity=".35"/>' : ''}</g>
+    <g class="h-hour" transform="rotate(${hourDeg} 128 128)"><line x1="128" y1="142" x2="128" y2="66" stroke="#e53935" stroke-width="12" stroke-linecap="round"/>${o.drag ? '<circle cx="128" cy="70" r="16" fill="#e53935" opacity=".35"/>' : ''}</g>
+    <circle cx="128" cy="128" r="9" fill="#1d2340"/>
+  </svg>`;
+}
+const clockAt = (c, o) => { const d = ClockBank.deg(c.h, c.m); return clockSvg(d.hour, d.min, o); };
+
+// ===== 開始畫面（和其他遊戲共用：輸入名字、選角色）=====
+function showStart() {
+  show('start');
+  Levels.renderStart($('start'), {
+    gameId: GAME_ID, title: '時鐘撥針', homeHref: BASE, base: BASE,
+    subtitle: '翰林數學一上第 9 單元：幾點、幾點半、上午下午',
+    onStart: name => { playerName = name; showMap(); },
+    onBoard: () => showBoard(),
+  });
+}
+function showBoard() {
+  show('board');
+  Levels.renderBoard($('board'), { gameId: GAME_ID, title: TITLE, name: playerName, onBack: () => playerName ? showMap() : showStart() });
+}
+
+// ===== 關卡選單：每關都可以直接玩（期末複習用，不上鎖）=====
+function showMap() {
+  show('map');
+  window.Music && Music.play('map');
+  const total = LEVELS.reduce((a, L, i) => a + starsOf(i), 0);
+  $('map').innerHTML = `
+    <div class="cm">
+      <div class="cm-bar">
+        <button class="ui-round" data-act="home" aria-label="換人">←</button>
+        <span class="lv-bar-r"><button class="ui-round" data-music-toggle aria-label="背景音樂">🎵</button><button class="ui-round" data-act="board" aria-label="排行榜">🏆</button></span>
+      </div>
+      <div class="logo-text cm-title">時鐘撥針</div>
+      <div class="cm-who">🧒 <b class="no-zy">${esc(playerName)}</b>　⭐ ${total} / ${LEVELS.length * 3}</div>
+      <div class="cm-grid">${LEVELS.map((L, i) => {
+        const m = Levels.monster(i, BASE), s = starsOf(i), got = s === 3;
+        return `<button class="cm-card${got ? ' got' : ''}" data-i="${i}">
+          <span class="cm-mon"><img src="${m.img.idle}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emo',textContent:'${m.emoji}'}))">${got ? '' : '<span class="lock">🔒</span>'}</span>
+          <span><span class="cm-name">${esc(L.title)}</span><span class="cm-desc no-zy">${esc(L.desc)}</span><span class="cm-stars">${starRow(s)}</span></span>
+        </button>`;
+      }).join('')}</div>
+    </div>`;
+  zy($('map'));
+  $('map').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.i) startLevel(+b.dataset.i);
+    else if (b.dataset.act === 'home') showStart();
+    else if (b.dataset.act === 'board') showBoard();
+  };
+}
+
+// ===== 一關 10 題 =====
+let G = null;
+function startLevel(i) {
+  G = { li: i, qs: ClockBank.questions(i), k: 0, right: 0, marks: [] };
+  window.Music && Music.play('battle');
+  ask();
+}
+
+function ask() {
+  const q = G.qs[G.k];
+  G.q = q; G.done = false; G.tries = 0;
+  show('play');
+  const dots = G.qs.map((_, j) => `<i class="${G.marks[j] || (j === G.k ? 'now' : '')}"></i>`).join('');
+  let body = '';
+  if (q.kind === 'choice') {
+    body = `<div class="cp-main">${q.clock ? clockAt(q.clock) : ''}
+      <div class="cp-ans${q.choices.length < 3 ? ' one' : ''}">${q.choices.map((c, j) => `<button class="opt no-zy" data-j="${j}">${esc(c)}</button>`).join('')}</div></div>`;
+  } else if (q.kind === 'pick') {
+    body = `<div class="picks">${q.choices.map((c, j) => `<button class="pick" data-j="${j}" aria-label="第 ${j + 1} 個時鐘">${clockSvg(c.hour, c.min)}</button>`).join('')}</div>`;
+  } else if (q.kind === 'set') {
+    G.hand = { hour: q.start.hour, min: q.start.min };
+    body = `<div class="cp-main">${clockSvg(G.hand.hour, G.hand.min, { drag: true, id: 'dial' })}</div>
+      <p class="cp-hint">用手指拖<b style="color:#ff7a75">紅色短針</b>和<b style="color:#7fb2ff">藍色長針</b></p>
+      <div class="cp-tools"><button class="btn btn-gold" data-act="check">撥好了 ✔</button></div>`;
+  } else if (q.kind === 'order') {
+    G.seq = [];
+    body = `<div class="cards">${q.cards.map(k => `<button class="ev" data-k="${k}"><span class="e">${q.steps[k][0]}</span><span class="t">${esc(q.steps[k][1])}</span></button>`).join('')}</div>
+      <div class="cp-tools"><button class="btn btn-gray" data-act="reorder">重來</button></div>`;
+  }
+  $('play').innerHTML = `
+    <div class="cp">
+      <div class="cp-bar">
+        <button class="ui-round" data-act="back" aria-label="回關卡">←</button>
+        <div class="cp-dots">${dots}</div>
+        <button class="ui-round" data-music-toggle aria-label="背景音樂">🎵</button>
+      </div>
+      <div class="cp-q">${q.emoji ? `<span class="emo">${q.emoji}</span>` : ''}${esc(q.prompt)}<button class="cp-say" data-act="say" aria-label="再唸一次">🔊</button></div>
+      ${body}
+      <div class="cp-fb" id="fb"></div>
+      <div class="cp-next" id="next"></div>
+    </div>`;
+  zy($('play').querySelector('.cp-q'));
+  $('play').querySelectorAll('.ev .t').forEach(zy);
+  say(q.prompt);
+  $('play').onclick = onPlayClick;
+  if (q.kind === 'set') bindDial();
+}
+
+function onPlayClick(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  const q = G.q;
+  if (b.dataset.act === 'back') { showMap(); return; }
+  if (b.dataset.act === 'say') { say(q.prompt); return; }
+  if (b.dataset.act === 'next') { nextQ(); return; }
+  if (G.done) return;
+  if (b.dataset.j !== undefined) {
+    const j = +b.dataset.j;
+    const chosenText = q.kind === 'pick' ? `第 ${j + 1} 個時鐘` : q.choices[j];
+    answer(j === q.ans, b, chosenText);
+  } else if (b.dataset.act === 'check') {
+    const t = ClockBank.deg(q.target.h, q.target.m), h = G.hand;
+    const okMin = h.min % 360 === t.min % 360, okHour = h.hour % 360 === t.hour % 360;
+    const ch = ClockBank.say(...degToTime(h));
+    answer(okMin && okHour, null, ch, okMin ? (okHour ? '' : (q.target.m ? `短針要在 ${q.target.h} 和 ${ClockBank.nx(q.target.h)} 的中間喔` : `短針要指到 ${q.target.h}`)) : (q.target.m ? '長針要指到 6' : '長針要指到 12'));
+  } else if (b.dataset.k !== undefined) {
+    const k = +b.dataset.k;
+    if (G.seq.includes(k)) return;
+    G.seq.push(k);
+    b.insertAdjacentHTML('beforeend', `<span class="n">${G.seq.length}</span>`);
+    beep([520 + G.seq.length * 120], .1);
+    if (G.seq.length === 3) answer(G.seq.every((v, i) => v === i), null, G.seq.map(k => q.steps[k][1]).join('→'));
+  } else if (b.dataset.act === 'reorder') {
+    G.seq = []; $('play').querySelectorAll('.ev .n').forEach(n => n.remove());
+  }
+}
+
+// 自己撥的時鐘換成文字（答錯時記錄孩子撥成什麼）
+function degToTime(h) {
+  const m = Math.round(((h.min % 360) + 360) % 360 / 6) % 60;
+  let hr = Math.floor((((h.hour % 360) + 360) % 360) / 30); if (hr === 0) hr = 12;
+  return [hr, m >= 30 ? 30 : 0];
+}
+
+function answer(ok, btn, chosenText, why) {
+  const q = G.q, fb = $('fb');
+  G.tries++;
+  if (ok) {
+    G.done = true;
+    if (G.tries === 1) G.right++;
+    G.marks[G.k] = G.tries === 1 ? 'ok' : 'ng';
+    btn && btn.classList.add('right');
+    beep([660, 880, 1100], .12);
+    const cheer = ['答對了！好厲害！', '太棒了！', '完全正確！', '你是時間小達人！'][Math.floor(Math.random() * 4)];
+    fb.className = 'cp-fb on good'; fb.textContent = '🎉 ' + cheer;
+    say(cheer);
+    showNext();
+    return;
+  }
+  // 答錯：不扣分，說明為什麼，讓孩子再試一次；第二次還錯就直接看答案
+  if (G.tries === 1) Levels.recordWrong(GAME_ID, playerName, G.li + 1, { html: qHtml(q), answerText: q.answerText, type: q.type, speech: q.prompt }, chosenText, chosenText, q.key);
+  beep([300, 220], .15, 'sine');
+  btn && btn.classList.add('wrong');
+  const msg = why || q.hint || q.explain;
+  fb.className = 'cp-fb on bad';
+  if (G.tries < 2) {
+    fb.textContent = '🤔 再想想看：' + msg;
+    say('再想想看，' + msg);
+    if (q.kind === 'order') setTimeout(() => { G.seq = []; $('play').querySelectorAll('.ev .n').forEach(n => n.remove()); }, 900);
+  } else {
+    G.done = true; G.marks[G.k] = 'ng';
+    fb.innerHTML = `💡 答案是 <b class="no-zy">${esc(q.answerText)}</b><br>${esc(q.explain)}`;
+    say(`答案是${q.answerText}。${q.explain}`);
+    if (q.kind === 'choice' || q.kind === 'pick') $('play').querySelector(`[data-j="${q.ans}"]`).classList.add('right');
+    if (q.kind === 'set') { const d = ClockBank.deg(q.target.h, q.target.m); G.hand = { hour: d.hour, min: d.min }; drawHands(); }
+    showNext();
+  }
+  zy(fb);
+}
+function showNext() {
+  const last = G.k === G.qs.length - 1;
+  $('next').innerHTML = `<button class="btn btn-blue" data-act="next">${last ? '看結果 ▶' : '下一題 ▶'}</button>`;
+  zy($('next'));
+}
+function nextQ() { G.k++; if (G.k < G.qs.length) ask(); else finish(); }
+
+// 給家長專區看的題目（有時鐘的附上時鐘圖）
+function qHtml(q) {
+  let pic = '';
+  if (q.clock) pic = clockAt(q.clock).replace('class="clock"', 'class="clock" style="width:120px"');
+  if (q.kind === 'order') pic = q.steps.map(s => s[0] + s[1]).join('　');
+  return `<div>${esc(q.prompt)}</div>${pic}`;
+}
+
+// ===== 拖拉指針 =====
+function drawHands() {
+  const d = $('dial'); if (!d) return;
+  d.querySelector('.h-min').setAttribute('transform', `rotate(${G.hand.min} 128 128)`);
+  d.querySelector('.h-hour').setAttribute('transform', `rotate(${G.hand.hour} 128 128)`);
+}
+function bindDial() {
+  const svg = $('dial'); let which = null;
+  const angleOf = e => {
+    const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 256 - 128, y = (e.clientY - r.top) / r.height * 256 - 128;
+    return { a: (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360, dist: Math.hypot(x, y) };
+  };
+  const diff = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+  svg.addEventListener('pointerdown', e => {
+    if (G.done) return;
+    const p = angleOf(e);
+    // 碰到哪一根針就拖哪一根：角度比較接近的那根；兩根疊在一起時，點外圈拖長針、點裡面拖短針
+    const dh = diff(p.a, G.hand.hour), dm = diff(p.a, G.hand.min);
+    if (Math.abs(dh - dm) < 15) which = p.dist > 80 ? 'min' : 'hour';
+    else which = dh < dm ? 'hour' : 'min';
+    svg.setPointerCapture(e.pointerId);
+    move(e);
+  });
+  const move = e => {
+    if (!which) return;
+    const a = angleOf(e).a;
+    // 長針停在 5 分鐘的格子上（每 30 度），短針停在數字上或兩個數字正中間（每 15 度）
+    const step = which === 'min' ? 30 : 15, v = Math.round(a / step) * step % 360;
+    if (v !== G.hand[which]) { G.hand[which] = v; drawHands(); beep([which === 'min' ? 900 : 600], .03); }
+  };
+  svg.addEventListener('pointermove', move);
+  const up = () => { which = null; };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+}
+
+// ===== 結算：答對 9 題以上三顆星，7 題以上兩顆星，玩完就有一顆星 =====
+function finish() {
+  const n = G.qs.length, r = G.right;
+  const stars = r >= n - 1 ? 3 : r >= n - 3 ? 2 : 1;
+  const before = starsOf(G.li);
+  Levels.recordResult(GAME_ID, playerName, G.li + 1, { won: true, stars, score: r * 10 }, LEVELS.length);
+  const m = Levels.monster(G.li, BASE), newGot = stars === 3 && before < 3;
+  show('result');
+  window.Music && Music.jingle && Music.jingle('win');
+  const msg = stars === 3 ? (newGot ? `收服了${m.name}！` : '全部答對，太厲害了！') : stars === 2 ? '很棒！再一次就能拿三顆星！' : '練習完成！多玩幾次會更厲害！';
+  $('result').innerHTML = `
+    <div class="cr">
+      <div class="cr-stars">${starRow(stars)}</div>
+      ${stars === 3 ? `<img class="cr-mon" src="${m.img.idle}" alt="" onerror="this.remove()">` : ''}
+      <div class="cr-msg">${esc(msg)}</div>
+      <div class="cr-sub no-zy">${n} 題答對 ${r} 題</div>
+      <div class="cr-btns">
+        <button class="btn btn-gold" data-act="again">再玩一次</button>
+        <button class="btn btn-blue" data-act="map">選關卡</button>
+      </div>
+    </div>`;
+  zy($('result'));
+  say(msg);
+  $('result').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.act === 'again') startLevel(G.li); else showMap();
+  };
+}
+
+showStart();
+</script>
+</body>
+</html>
