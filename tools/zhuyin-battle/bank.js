@@ -57,6 +57,39 @@
     ㄢ: 'ㄣㄤㄥ', ㄣ: 'ㄢㄥㄤ', ㄤ: 'ㄥㄢㄣ', ㄥ: 'ㄤㄣㄢ', ㄦ: 'ㄧㄖㄨ',
   };
 
+  // 聽起來像、孩子最常唸錯／聽錯的符號：捲舌和不捲舌、前後鼻音（ㄢㄤ、ㄣㄥ）、ㄈㄏ、ㄋㄌㄖ、ㄛㄜ、ㄧㄩ、送氣和不送氣
+  const SOUNDALIKE = {
+    ㄓ: 'ㄗ', ㄗ: 'ㄓ', ㄔ: 'ㄘ', ㄘ: 'ㄔ', ㄕ: 'ㄙ', ㄙ: 'ㄕ',
+    ㄢ: 'ㄤ', ㄤ: 'ㄢ', ㄣ: 'ㄥ', ㄥ: 'ㄣ',
+    ㄈ: 'ㄏ', ㄏ: 'ㄈ', ㄋ: 'ㄌ', ㄌ: 'ㄋㄖ', ㄖ: 'ㄌ',
+    ㄛ: 'ㄜ', ㄜ: 'ㄛ', ㄧ: 'ㄩ', ㄩ: 'ㄧ',
+    ㄅ: 'ㄆ', ㄆ: 'ㄅ', ㄉ: 'ㄊ', ㄊ: 'ㄉ', ㄍ: 'ㄎ', ㄎ: 'ㄍ', ㄐ: 'ㄑ', ㄑ: 'ㄐ',
+  };
+  // 容易搞混的聲調：二聲和三聲最常錯，其次一聲和四聲
+  const TONE_CONFUSE = { 1: [4, 2], 2: [3, 1], 3: [2, 4], 4: [1, 3], 5: [1] };
+  // 一個符號容易被搞混的程度：聽起來像 3、長得像 2、其他 0
+  const confuseScore = (a, b) => (SOUNDALIKE[a] || '').includes(b) ? 3 : (LOOKALIKE[a] || '').includes(b) ? 2 : 0;
+
+  // 國語裡真的有的拼法（錯誤選項不出現不存在的音，例如 ㄒㄨ、ㄩㄤ，免得孩子記錯）
+  const MEDIAL_OK = { ㄧ: 'ㄚㄛㄝㄞㄠㄡㄢㄣㄤㄥ', ㄨ: 'ㄚㄛㄞㄟㄢㄣㄤㄥ', ㄩ: 'ㄝㄢㄣㄥ' };
+  function validSyllable(syms) {
+    const ini = INITIALS.includes(syms[0]) ? syms[0] : '', rest = ini ? syms.slice(1) : syms;
+    const med = MEDIALS.includes(rest[0]) ? rest[0] : '', fin = med ? rest[1] : rest[0];
+    if (rest.length > 2 || (med && rest.length === 2 && !MEDIALS.includes(rest[0]))) return false;
+    if (med && fin && !MEDIAL_OK[med].includes(fin)) return false;
+    if (fin === 'ㄦ' && (ini || med)) return false;
+    if (ini && med === 'ㄧ' && 'ㄛㄞ'.includes(fin || '-')) return false;   // ㄧㄛ（喲）、ㄧㄞ（崖）不接聲符
+    if (fin === 'ㄝ' && !med && ini) return false;
+    if ('ㄐㄑㄒ'.includes(ini || '-') && !'ㄧㄩ'.includes(med || '-')) return false;
+    if ('ㄓㄔㄕㄖㄗㄘㄙㄍㄎㄏ'.includes(ini || '-') && 'ㄧㄩ'.includes(med || '-')) return false;
+    if ('ㄅㄆㄇㄈㄉㄊ'.includes(ini || '-') && med === 'ㄩ') return false;
+    if (ini === 'ㄈ' && med === 'ㄧ') return false;
+    if ('ㄅㄆㄇㄈ'.includes(ini || '-') && med === 'ㄨ' && fin) return false;
+    if (fin === 'ㄛ' && !med && ini && !'ㄅㄆㄇㄈ'.includes(ini)) return false;
+    if (ini && !med && !fin) return 'ㄓㄔㄕㄖㄗㄘㄙ'.includes(ini);   // 只有這幾個聲符可以單獨成音
+    return true;
+  }
+
   const symLevel = {}, comboLevel = {};
   LESSONS.forEach((l, i) => { [...l.symbols].forEach(s => symLevel[s] = i + 1); l.combos.forEach(c => comboLevel[c] = i + 1); });
 
@@ -98,15 +131,18 @@
     const noRepeat = pool.filter(t => !last || t.w !== last.word);
     return pick(noRepeat.length ? noRepeat : pool);
   }
-  // 一個音的「錯誤版本」：換一個同類的符號，或換聲調
+  // 一個音的「錯誤版本」：換一個同類的符號，或換聲調；依容易搞混的程度排序（聽起來像 > 長得像 > 二三聲 > 其他）
+  // 前三個是最好的干擾選項：聲調錯的最多一個、同一個位置換掉的最多兩個，題目才不會只考一種錯
   function syllableVariants(zy, L) {
-    const { syms, tone } = parse(zy), learned = learnedSyms(L), out = new Set();
-    syms.forEach((s, i) => {
-      distract(s, learned.filter(x => kindOf(x) === kindOf(s)), 2).forEach(d => { const c = [...syms]; c[i] = d; out.add(fmt(c, tone)); });
-    });
-    [1, 2, 3, 4, 5].filter(t => t !== tone).forEach(t => out.add(fmt(syms, t)));
-    out.delete(zy);
-    return shuffle([...out]);
+    const { syms, tone } = parse(zy), learned = learnedSyms(L), cand = new Map();
+    const add = (v, score, slot) => { if (!validSyllable(parse(v).syms)) return; if (v !== zy && (!cand.has(v) || cand.get(v).score < score)) cand.set(v, { v, score: score + Math.random() * .5, slot }); };
+    syms.forEach((s, i) => learned.filter(x => kindOf(x) === kindOf(s) && x !== s)
+      .forEach(d => { const c = [...syms]; c[i] = d; add(fmt(c, tone), confuseScore(s, d), i); }));
+    [1, 2, 3, 4, 5].filter(t => t !== tone).forEach(t => add(fmt(syms, t), (TONE_CONFUSE[tone] || []).indexOf(t) === 0 ? 2.5 : (TONE_CONFUSE[tone] || []).includes(t) ? 1 : 0, 'tone'));
+    const sorted = [...cand.values()].sort((a, b) => b.score - a.score);
+    const top = [], per = {};
+    sorted.forEach(c => { if (top.length < 3 && (per[c.slot] || 0) < (c.slot === 'tone' ? 1 : 2)) { top.push(c); per[c.slot] = (per[c.slot] || 0) + 1; } });
+    return [...top, ...sorted.filter(c => !top.includes(c))].map(c => c.v);
   }
 
   function learnedSyms(L) { return LESSONS.slice(0, Math.min(L, 9)).flatMap(l => [...l.symbols]); }
@@ -153,8 +189,9 @@
   // 從 pool 挑干擾選項：先挑長得像的，再隨機補
   function distract(answer, pool, n = 3) {
     const out = [];
-    const like = [...(LOOKALIKE[answer] || '')].filter(s => pool.includes(s));
-    shuffle(like).forEach(s => { if (out.length < n && s !== answer && !out.includes(s)) out.push(s); });
+    const like = shuffle([...new Set([...(SOUNDALIKE[answer] || ''), ...(LOOKALIKE[answer] || '')])].filter(s => pool.includes(s)))
+      .sort((a, b) => confuseScore(answer, b) - confuseScore(answer, a));
+    like.forEach(s => { if (out.length < n && s !== answer && !out.includes(s)) out.push(s); });
     shuffle([...pool]).forEach(s => { if (out.length < n && s !== answer && !out.includes(s)) out.push(s); });
     return out;
   }
@@ -178,7 +215,7 @@
       const wrong = new Set();
       for (let k = 0; k < 20 && wrong.size < 3; k++) {
         const i = rand(t.zys.length), c = [...t.zys];
-        c[i] = pick(syllableVariants(t.zys[i], L));
+        c[i] = pick(syllableVariants(t.zys[i], L).slice(0, 3));
         if (zyJoin(c) !== zyJoin(t.zys)) wrong.add(zyJoin(c));
       }
       const choices = shuffle([zyJoin(t.zys), ...wrong]).map(z => ({ html: `<span class="zq-multi">${z}</span>`, value: z }));
@@ -206,7 +243,7 @@
       if (last && target === last.word && ok.length > 1) target = pick(ok.filter(s => s !== last.word));
       const w = pick(words.filter(x => x.syms.includes(target)));
       // 干擾選項優先挑「有長得像的符號」的字，比較需要仔細聽
-      const like = [...(LOOKALIKE[target] || '')];
+      const like = [...(SOUNDALIKE[target] || ''), ...(LOOKALIKE[target] || '')];
       const without = shuffle(words.filter(x => !x.syms.includes(target)));
       const score = x => (x.syms.some(s => like.includes(s)) ? 2 : 0) + (x.level === L ? 1 : 0);   // 發音相近優先，其次這一課的詞
       without.sort((a, b) => score(b) - score(a));
@@ -228,15 +265,7 @@
     // 3. 看圖選注音
     pic2zy(L, last) {
       const w = pickWord(L, last);
-      const learned = learnedSyms(L);
-      const variants = new Set();
-      w.syms.forEach((s, i) => {
-        const same = learned.filter(x => kindOf(x) === kindOf(s));
-        distract(s, same, 2).forEach(d => { const c = [...w.syms]; c[i] = d; variants.add(fmt(c, w.tone)); });
-      });
-      if (w.tone !== 5) variants.add(fmt(w.syms, pick([1, 2, 3, 4].filter(t => t !== w.tone))));
-      variants.delete(w.zy);
-      const choices = shuffle([w.zy, ...shuffle([...variants]).slice(0, 3)]);
+      const choices = shuffle([w.zy, ...syllableVariants(w.zy, L).slice(0, 3)]);
       return { word: w.w, html: prompt(`「${target(w)}」的注音是？`) + pic(w), speech: `${say(w)}，注音是哪一個？`,
                choices, ans: w.zy, answerText: w.zy };
     },
@@ -316,5 +345,30 @@
     return [...LESSONS.map(l => ({ title: l.title, desc: l.symbols || l.combos.join(' ') })), BOSS];
   }
 
-  window.ZhuyinBank = { LESSONS, WORD_LIST, TEXT_LIST, LESSON_CHARS, question, levels, parse, TYPES };
+  // ===== 答錯小提示：比對孩子選的和正確答案差在哪一個符號 =====
+  const ROLL = 'ㄓㄔㄕ';   // 要捲舌的
+  // 舉例用的字：找一個有這個符號、有圖的看圖單字，例如 ㄤ →「狼」
+  const exampleOf = s => { const w = WORD_LIST.find(x => x.syms.includes(s) && hasIcon(x)) || WORD_LIST.find(x => x.syms.includes(s)); return w ? `「${w.w}」的${s}` : s; };
+  function wrongTip(q, chosen) {
+    if (chosen && typeof chosen === 'object') chosen = chosen.value;
+    if (typeof chosen !== 'string' || typeof q.ans !== 'string' || !q.ans || chosen === q.ans) return '';
+    const A = q.ans.split(' '), C = chosen.split(' ');
+    if (A.length !== C.length) return '';
+    for (let i = 0; i < A.length; i++) {
+      if (A[i] === C[i]) continue;
+      const a = parse(A[i]), c = parse(C[i]);
+      if (a.syms.join('') === c.syms.join('') && a.tone !== c.tone) return a.tone <= 4 ? `注意聲調，是${TONE_NAME[a.tone]}喔` : '注意，是輕聲喔';
+      if (a.syms.length !== c.syms.length) return '';
+      const k = a.syms.findIndex((x, j) => x !== c.syms[j]);
+      const x = a.syms[k], y = c.syms[k];
+      if (a.syms.some((s, j) => j !== k && s !== c.syms[j])) return '';
+      if (ROLL.includes(x) !== ROLL.includes(y) && (SOUNDALIKE[x] || '').includes(y)) return ROLL.includes(x) ? `${x}要捲舌，${y}不捲舌` : `${x}不捲舌，${y}要捲舌`;
+      if ((SOUNDALIKE[x] || '').includes(y)) return `${x}和${y}聽起來很像，這裡是${exampleOf(x)}`;
+      if ((LOOKALIKE[x] || '').includes(y)) return `${x}和${y}長得很像，看清楚喔`;
+      return '';
+    }
+    return '';
+  }
+
+  window.ZhuyinBank = { LESSONS, WORD_LIST, TEXT_LIST, LESSON_CHARS, question, levels, parse, TYPES, wrongTip };
 })();

@@ -146,6 +146,7 @@ function startLevel(i) {
     renderQuestion: (q, el) => { el.innerHTML = q.html; },
     speech: q => q.speech,
     answerText: q => q.answerText,
+    wrongTip: (q, v) => ZhuyinBank.wrongTip(q, v),   // 答錯時說明差在哪裡（ㄢ／ㄤ、捲舌、聲調…）
     background: Levels.scene(i, BASE),   // 每一關有自己的場景
     hasNext: i < LEVELS.length - 1,
     isLast: i === LEVELS.length - 1,

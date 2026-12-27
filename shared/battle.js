@@ -67,6 +67,7 @@
    * opts.renderQuestion(q, el) 把題目畫進題目框
    * opts.speech(q)       要唸出來的題目文字
    * opts.answerText(q)   答錯時顯示的正確答案（可省略，預設用 ans）
+   * opts.wrongTip(q, value) 答錯時的小提示，例如「ㄢ和ㄤ聽起來很像」（可省略；回傳空字串就不顯示）
    * opts.background      這一關的場景背景圖
    * opts.story           開場故事對話（預設 true）
    * opts.hasNext         有沒有下一關
@@ -396,14 +397,16 @@
         if (btn) btn.classList.add('wrong');
         if (rightBtn) rightBtn.classList.add('right');
         const ansText = opts.answerText ? opts.answerText(q) : String(q.ans);
-        log(timeout ? `時間到！答案是 ${ansText}` : `答案是 ${ansText}${VS ? '' : '，小心！'}`, 'bad');
-        Sound.say(q.answerSpeech ? ['答案是', ...[].concat(q.answerSpeech)] : `答案是 ${ansText}`);   // answerSpeech：英文答案用英文聲音唸，例如 { en: 'cat' }
+        let tip = '';
+        try { tip = (!timeout && opts.wrongTip && opts.wrongTip(q, value)) || ''; } catch (e) {}
+        log(timeout ? `時間到！答案是 ${ansText}` : tip ? `答案是 ${ansText}。${tip}` : `答案是 ${ansText}${VS ? '' : '，小心！'}`, 'bad');
+        Sound.say(q.answerSpeech ? ['答案是', ...[].concat(q.answerSpeech)] : `答案是 ${ansText}${tip ? '。' + tip : ''}`);   // answerSpeech：英文答案用英文聲音唸，例如 { en: 'cat' }
         if (VS) return later(goNext, 1800);   // 對戰：答錯不扣血，看完答案就等下一題
         startCharge(R.wrongChargeTime);
         later(() => {
           stopCharge();
           monsterAttack(R.wrongPower);
-          later(() => { if (state !== 'over') nextQ(); }, 1600);
+          later(() => { if (state !== 'over') nextQ(); }, tip ? 3400 : 1600);   // 有小提示時多停一下，讓孩子看完
         }, R.wrongChargeTime * 1000);
       }
     }
